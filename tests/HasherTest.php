@@ -34,6 +34,47 @@ it('exposes algorithm and returns changed copies', function (): void {
         ->and($sha1->hash('content'))->toBe(hash('sha1', 'content'));
 });
 
+it('rejects an empty read before EOF without retrying or returning a partial digest', function (): void {
+    $stream = $this->createMock(StreamInterface::class);
+    $stream->expects($this->once())->method('rewind');
+    $stream->expects($this->exactly(2))->method('read')->with(8192)
+        ->willReturnOnConsecutiveCalls('prefix', '');
+    $stream->method('eof')->willReturn(false);
+
+    expect(fn () => (new Hasher())->hash($stream))
+        ->toThrow(RuntimeException::class, 'Stream read made no progress before EOF.');
+});
+
+it('hashes short binary reads and accepts an empty read that establishes EOF', function (): void {
+    $stream = $this->createMock(StreamInterface::class);
+    $stream->expects($this->exactly(2))->method('rewind');
+    $stream->expects($this->exactly(3))->method('read')->with(8192)
+        ->willReturnOnConsecutiveCalls("a\0", "\xffb", '');
+    $stream->method('eof')->willReturnOnConsecutiveCalls(false, false, false, true);
+
+    expect((new Hasher())->hash($stream))->toBe(hash('sha256', "a\0\xffb"));
+});
+
+it('rejects reads larger than requested', function (): void {
+    $stream = $this->createMock(StreamInterface::class);
+    $stream->expects($this->once())->method('rewind');
+    $stream->method('eof')->willReturn(false);
+    $stream->expects($this->once())->method('read')->with(8192)
+        ->willReturn(str_repeat('a', 8193));
+
+    expect(fn () => (new Hasher())->hash($stream))
+        ->toThrow(RuntimeException::class, 'Stream returned more bytes than requested.');
+});
+
+it('hashes empty streams and rewinds them on success', function (): void {
+    $stream = $this->createMock(StreamInterface::class);
+    $stream->expects($this->exactly(2))->method('rewind');
+    $stream->expects($this->never())->method('read');
+    $stream->method('eof')->willReturn(true);
+
+    expect((new Hasher())->hash($stream))->toBe(hash('sha256', ''));
+});
+
 final class StringStream implements StreamInterface
 {
     private int $position = 0;

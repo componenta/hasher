@@ -42,6 +42,8 @@ interface HasherInterface
 
 When a stream is passed, the default implementation rewinds the stream before hashing and rewinds it again after hashing. This lets callers pass the same stream to storage after computing its digest.
 
+Short reads are accepted. An empty read before EOF or a read returning more bytes than requested throws `RuntimeException`; no partial digest is returned. Rewinding after hashing is guaranteed only on success. A stream must support rewinding.
+
 ## Related Packages
 
 | Package | Why it matters here |

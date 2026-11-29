@@ -23,7 +23,17 @@ final readonly class Hasher implements HasherInterface
         $context = hash_init($this->algorithm);
 
         while (!$input->eof()) {
-            hash_update($context, $input->read(8192));
+            $chunk = $input->read(8192);
+            if ($chunk === '') {
+                if (!$input->eof()) {
+                    throw new \RuntimeException('Stream read made no progress before EOF.');
+                }
+                break;
+            }
+            if (strlen($chunk) > 8192) {
+                throw new \RuntimeException('Stream returned more bytes than requested.');
+            }
+            hash_update($context, $chunk);
         }
 
         $hash = hash_final($context);
