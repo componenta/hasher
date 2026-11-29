@@ -75,6 +75,67 @@ it('hashes empty streams and rewinds them on success', function (): void {
     expect((new Hasher())->hash($stream))->toBe(hash('sha256', ''));
 });
 
+it('hashes content across exact and partial block boundaries for multiple algorithms', function (): void {
+    foreach ([8191, 8192, 8193, 16384, 16385] as $size) {
+        $content = substr(str_repeat("a\0\xff0", intdiv($size, 4) + 1), 0, $size);
+        foreach (['sha256', 'sha512', 'sha1'] as $algorithm) {
+            $stream = new StringStream($content);
+            $stream->seek(17);
+            $hasher = new Hasher($algorithm);
+            expect($hasher->hash($stream))->toBe($hasher->hash($content))
+                ->and($stream->tell())->toBe(0);
+            expect($hasher->hash($stream))->toBe(hash($algorithm, $content))
+                ->and($stream->tell())->toBe(0);
+        }
+    }
+});
+
+it('preserves exceptions from initial rewind, EOF check, read and final rewind', function (string $stage): void {
+    $failure = new RuntimeException($stage);
+    $stream = $this->createMock(StreamInterface::class);
+    if ($stage === 'initial rewind') {
+        $stream->expects($this->once())->method('rewind')->willThrowException($failure);
+        $stream->expects($this->never())->method('read');
+    } elseif ($stage === 'final rewind') {
+        $stream->expects($this->exactly(2))->method('rewind')->willReturnCallback(
+            static function () use ($failure): void {
+                static $count = 0;
+                if (++$count === 2) {
+                    throw $failure;
+                }
+            },
+        );
+        $stream->method('eof')->willReturnOnConsecutiveCalls(false, true);
+        $stream->expects($this->once())->method('read')->willReturn('0');
+    } else {
+        $stream->expects($this->once())->method('rewind');
+        if ($stage === 'eof') {
+            $stream->method('eof')->willThrowException($failure);
+            $stream->expects($this->never())->method('read');
+        } else {
+            $stream->method('eof')->willReturn(false);
+            $stream->expects($this->once())->method('read')->willThrowException($failure);
+        }
+    }
+
+    $observed = null;
+    try {
+        (new Hasher())->hash($stream);
+    } catch (RuntimeException $error) {
+        $observed = $error;
+    }
+    expect($observed)->toBe($failure);
+})->with(['initial rewind', 'eof', 'read', 'final rewind']);
+
+it('rejects an unsupported hash algorithm for both input types', function (): void {
+    $hasher = new Hasher('not-a-hash-algorithm');
+    $stream = $this->createMock(StreamInterface::class);
+    $stream->expects($this->once())->method('rewind');
+    $stream->expects($this->never())->method('read');
+    expect(fn () => $hasher->hash('content'))->toThrow(\ValueError::class)
+        ->and(fn () => $hasher->hash($stream))->toThrow(\ValueError::class);
+});
+
 final class StringStream implements StreamInterface
 {
     private int $position = 0;
