@@ -34,6 +34,41 @@ it('exposes algorithm and returns changed copies', function (): void {
         ->and($sha1->hash('content'))->toBe(hash('sha1', 'content'));
 });
 
+it('leaves the borrowed stream open at the failure position when a read throws', function (): void {
+    $position = 5;
+    $failure = new RuntimeException('second read failed');
+    $stream = $this->createMock(StreamInterface::class);
+    $stream->expects($this->once())->method('rewind')->willReturnCallback(
+        static function () use (&$position): void {
+            $position = 0;
+        },
+    );
+    $stream->expects($this->never())->method('close');
+    $stream->expects($this->never())->method('detach');
+    $stream->method('tell')->willReturnCallback(static function () use (&$position): int {
+        return $position;
+    });
+    $stream->method('eof')->willReturn(false);
+    $stream->expects($this->exactly(2))->method('read')->with(8192)->willReturnCallback(
+        static function () use (&$position, $failure): string {
+            if ($position === 2) {
+                throw $failure;
+            }
+            $position = 2;
+            return "a\0";
+        },
+    );
+
+    try {
+        (new Hasher())->hash($stream);
+        $this->fail('Expected the stream read to fail.');
+    } catch (RuntimeException $observed) {
+        expect($observed)->toBe($failure);
+    }
+
+    expect($stream->tell())->toBe(2);
+});
+
 it('rejects an empty read before EOF without retrying or returning a partial digest', function (): void {
     $stream = $this->createMock(StreamInterface::class);
     $stream->expects($this->once())->method('rewind');
