@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Componenta\Stdlib;
 
-use Componenta\Stdlib\Internal\StreamReadResult;
 use Psr\Http\Message\StreamInterface;
 
 final readonly class Hasher implements HasherInterface
@@ -26,8 +25,14 @@ final readonly class Hasher implements HasherInterface
         $context = hash_init($this->algorithm);
 
         while (!$input->eof()) {
-            $chunk = StreamReadResult::validate($input, $input->read(self::READ_BYTES), self::READ_BYTES);
-            if ($chunk === null) {
+            $chunk = $input->read(self::READ_BYTES);
+            if (strlen($chunk) > self::READ_BYTES) {
+                throw new \RuntimeException('Stream returned more bytes than requested.');
+            }
+            if ($chunk === '') {
+                if (!$input->eof()) {
+                    throw new \RuntimeException('Stream read made no progress before EOF.');
+                }
                 break;
             }
             hash_update($context, $chunk);

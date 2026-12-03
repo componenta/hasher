@@ -171,6 +171,17 @@ it('rejects an unsupported hash algorithm for both input types', function (): vo
         ->and(fn () => $hasher->hash($stream))->toThrow(\ValueError::class);
 });
 
+it('rejects a stalled read even before the first byte without closing the stream', function (): void {
+    $stream = $this->createMock(StreamInterface::class);
+    $stream->expects($this->once())->method('rewind');
+    $stream->expects($this->once())->method('read')->with(8192)->willReturn('');
+    $stream->method('eof')->willReturn(false);
+    $stream->expects($this->never())->method('close');
+
+    expect(fn () => (new Hasher())->hash($stream))
+        ->toThrow(RuntimeException::class, 'Stream read made no progress before EOF.');
+});
+
 final class StringStream implements StreamInterface
 {
     private int $position = 0;
