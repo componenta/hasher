@@ -40,9 +40,9 @@ interface HasherInterface
 }
 ```
 
-The default implementation borrows the stream and rewinds it before reading. A successful call leaves the same open stream at byte zero, ready for the caller to pass to storage.
+The default implementation borrows the stream, checks `isReadable()` and rewinds it before reading. An unreadable stream is rejected before moving its cursor, even when it reports EOF. A successful call leaves the same open stream at byte zero, ready for the caller to pass to storage.
 
-Short reads are accepted. An empty read before EOF or a read returning more bytes than requested throws `RuntimeException`. A stream must support rewinding. Exceptions from `read()`, `eof()`, and either rewind propagate unchanged. After a failure, the position reflects the operations the stream completed. Unsupported algorithms raise PHP's `ValueError` during hashing.
+Short reads are accepted. An empty read before EOF or a read returning more bytes than requested throws `RuntimeException`. A stream must support rewinding. Exceptions from `isReadable()`, `read()`, `eof()`, and either rewind propagate unchanged. After a failure, the position reflects the operations the stream completed. Unsupported algorithms raise PHP's `ValueError` during hashing.
 
 ## Related Packages
 

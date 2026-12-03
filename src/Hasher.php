@@ -21,6 +21,12 @@ final readonly class Hasher implements HasherInterface
             return hash($this->algorithm, $input);
         }
 
+        // EOF alone does not establish that an input is readable (for example
+        // an empty write-only or detached stream can already report EOF).
+        if (!$input->isReadable()) {
+            throw new \RuntimeException('Stream is not readable.');
+        }
+
         $input->rewind();
         $context = hash_init($this->algorithm);
 

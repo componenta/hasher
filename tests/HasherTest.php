@@ -38,6 +38,7 @@ it('leaves the borrowed stream open at the failure position when a read throws',
     $position = 5;
     $failure = new RuntimeException('second read failed');
     $stream = $this->createMock(StreamInterface::class);
+    $stream->method('isReadable')->willReturn(true);
     $stream->expects($this->once())->method('rewind')->willReturnCallback(
         static function () use (&$position): void {
             $position = 0;
@@ -71,6 +72,7 @@ it('leaves the borrowed stream open at the failure position when a read throws',
 
 it('rejects an empty read before EOF without retrying or returning a partial digest', function (): void {
     $stream = $this->createMock(StreamInterface::class);
+    $stream->method('isReadable')->willReturn(true);
     $stream->expects($this->once())->method('rewind');
     $stream->expects($this->exactly(2))->method('read')->with(8192)
         ->willReturnOnConsecutiveCalls('prefix', '');
@@ -82,6 +84,7 @@ it('rejects an empty read before EOF without retrying or returning a partial dig
 
 it('hashes short binary reads and accepts an empty read that establishes EOF', function (): void {
     $stream = $this->createMock(StreamInterface::class);
+    $stream->method('isReadable')->willReturn(true);
     $stream->expects($this->exactly(2))->method('rewind');
     $stream->expects($this->exactly(3))->method('read')->with(8192)
         ->willReturnOnConsecutiveCalls("a\0", "\xffb", '');
@@ -92,6 +95,7 @@ it('hashes short binary reads and accepts an empty read that establishes EOF', f
 
 it('rejects reads larger than requested', function (): void {
     $stream = $this->createMock(StreamInterface::class);
+    $stream->method('isReadable')->willReturn(true);
     $stream->expects($this->once())->method('rewind');
     $stream->method('eof')->willReturn(false);
     $stream->expects($this->once())->method('read')->with(8192)
@@ -103,6 +107,7 @@ it('rejects reads larger than requested', function (): void {
 
 it('hashes empty streams and rewinds them on success', function (): void {
     $stream = $this->createMock(StreamInterface::class);
+    $stream->method('isReadable')->willReturn(true);
     $stream->expects($this->exactly(2))->method('rewind');
     $stream->expects($this->never())->method('read');
     $stream->method('eof')->willReturn(true);
@@ -128,6 +133,7 @@ it('hashes content across exact and partial block boundaries for multiple algori
 it('preserves exceptions from initial rewind, EOF check, read and final rewind', function (string $stage): void {
     $failure = new RuntimeException($stage);
     $stream = $this->createMock(StreamInterface::class);
+    $stream->method('isReadable')->willReturn(true);
     if ($stage === 'initial rewind') {
         $stream->expects($this->once())->method('rewind')->willThrowException($failure);
         $stream->expects($this->never())->method('read');
@@ -165,6 +171,7 @@ it('preserves exceptions from initial rewind, EOF check, read and final rewind',
 it('rejects an unsupported hash algorithm for both input types', function (): void {
     $hasher = new Hasher('not-a-hash-algorithm');
     $stream = $this->createMock(StreamInterface::class);
+    $stream->method('isReadable')->willReturn(true);
     $stream->expects($this->once())->method('rewind');
     $stream->expects($this->never())->method('read');
     expect(fn () => $hasher->hash('content'))->toThrow(\ValueError::class)
@@ -173,6 +180,7 @@ it('rejects an unsupported hash algorithm for both input types', function (): vo
 
 it('rejects a stalled read even before the first byte without closing the stream', function (): void {
     $stream = $this->createMock(StreamInterface::class);
+    $stream->method('isReadable')->willReturn(true);
     $stream->expects($this->once())->method('rewind');
     $stream->expects($this->once())->method('read')->with(8192)->willReturn('');
     $stream->method('eof')->willReturn(false);
@@ -180,6 +188,36 @@ it('rejects a stalled read even before the first byte without closing the stream
 
     expect(fn () => (new Hasher())->hash($stream))
         ->toThrow(RuntimeException::class, 'Stream read made no progress before EOF.');
+});
+
+it('rejects unreadable streams before inspecting EOF or moving the cursor', function (bool $eof): void {
+    $stream = $this->createMock(StreamInterface::class);
+    $stream->expects($this->once())->method('isReadable')->willReturn(false);
+    $stream->expects($this->never())->method('rewind');
+    $stream->expects($this->never())->method('read');
+    $stream->expects($this->never())->method('close');
+    $stream->expects($this->never())->method('detach');
+    $stream->expects($this->never())->method('eof')->willReturn($eof);
+
+    expect(fn () => (new Hasher())->hash($stream))
+        ->toThrow(RuntimeException::class, 'Stream is not readable.');
+})->with([false, true]);
+
+it('preserves a readability-query failure without touching the borrowed cursor', function (): void {
+    $failure = new RuntimeException('readability query failed');
+    $stream = $this->createMock(StreamInterface::class);
+    $stream->expects($this->once())->method('isReadable')->willThrowException($failure);
+    $stream->expects($this->never())->method('rewind');
+    $stream->expects($this->never())->method('eof');
+    $stream->expects($this->never())->method('read');
+    $stream->expects($this->never())->method('close');
+    $observed = null;
+    try {
+        (new Hasher())->hash($stream);
+    } catch (RuntimeException $error) {
+        $observed = $error;
+    }
+    expect($observed)->toBe($failure);
 });
 
 final class StringStream implements StreamInterface
