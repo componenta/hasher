@@ -23,9 +23,16 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          coverage: none
+          coverage: ${{ matrix.php == '8.5' && 'pcov' || 'none' }}
           tools: composer:v2
       - run: composer validate --strict
       - run: find src tests -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: composer install --no-interaction --prefer-dist
-      - run: vendor/bin/pest --configuration phpunit.xml.dist
+      - run: php vendor/bin/pest --configuration phpunit.xml.dist --fail-on-empty-test-suite
+      - name: Enforce full-source line coverage
+        if: matrix.php == '8.5'
+        run: php vendor/bin/pest --configuration phpunit.xml.dist --coverage --min=90
+      - name: Enforce full-source mutation score
+        if: matrix.php == '8.5'
+        timeout-minutes: 10
+        run: php vendor/bin/pest --configuration phpunit.xml.dist --mutate --everything --parallel --processes=2 --min=90
