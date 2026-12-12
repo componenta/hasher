@@ -30,13 +30,7 @@ final readonly class Hasher implements HasherInterface
         $input->rewind();
         $context = hash_init($this->algorithm);
 
-        StreamHashOperations::update(
-            $context,
-            self::READ_BYTES,
-            $input->read(...),
-            $input->eof(...),
-            static fn (string $message): \RuntimeException => new \RuntimeException($message),
-        );
+        StreamHashOperations::update($context, self::READ_BYTES, $input);
 
         $hash = hash_final($context);
         $input->rewind();

@@ -220,6 +220,32 @@ it('preserves a readability-query failure without touching the borrowed cursor',
     expect($observed)->toBe($failure);
 });
 
+it('preserves the original EOF-query failure after an empty read', function (): void {
+    $cause = new RuntimeException('EOF query failed after empty read.');
+    $stream = $this->createMock(StreamInterface::class);
+    $stream->method('isReadable')->willReturn(true);
+    $stream->expects($this->once())->method('rewind');
+    $stream->expects($this->once())->method('read')->with(8192)->willReturn('');
+    $stream->expects($this->exactly(2))->method('eof')->willReturnCallback(
+        static function () use ($cause): bool {
+            static $calls = 0;
+            if (++$calls === 2) {
+                throw $cause;
+            }
+            return false;
+        },
+    );
+    $stream->expects($this->never())->method('close');
+    $stream->expects($this->never())->method('detach');
+    $observed = null;
+    try {
+        (new Hasher())->hash($stream);
+    } catch (RuntimeException $error) {
+        $observed = $error;
+    }
+    expect($observed)->toBe($cause);
+});
+
 final class StringStream implements StreamInterface
 {
     private int $position = 0;
