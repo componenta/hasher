@@ -93,3 +93,53 @@ it('uses the consumer failure factory for failed and nonprogressing native reads
         stream_wrapper_unregister($scheme);
     }
 })->with([false, true]);
+
+
+it('extends an existing hash context across native and PSR sources without taking ownership', function (): void {
+    $stream = fopen('php://memory', 'w+b');
+    expect(is_resource($stream))->toBeTrue();
+    try {
+        expect(fwrite($stream, "skipnative\0"))->toBe(11);
+        fseek($stream, 4);
+        $psr = $this->createMock(\Psr\Http\Message\StreamInterface::class);
+        $psr->expects($this->never())->method('rewind');
+        $psr->expects($this->never())->method('seek');
+        $psr->expects($this->never())->method('close');
+        $psr->expects($this->never())->method('detach');
+        $psr->expects($this->exactly(3))->method('eof')->willReturnOnConsecutiveCalls(false, false, true);
+        $psr->expects($this->exactly(2))->method('read')->with(3)->willReturnOnConsecutiveCalls("\xffps", 'r');
+        $context = hash_init('sha256');
+        hash_update($context, 'prefix:');
+        StreamHashOperations::update($context, 3, $stream);
+        StreamHashOperations::update($context, 3, $psr);
+        expect(hash_final($context))->toBe(hash('sha256', "prefix:native\0\xffpsr"));
+        expect(ftell($stream))->toBe(11);
+        expect(is_resource($stream))->toBeTrue();
+    } finally {
+        fclose($stream);
+    }
+});
+
+it('does not add an invalid PSR block to an existing context and preserves the consumer failure', function (): void {
+    $psr = $this->createMock(\Psr\Http\Message\StreamInterface::class);
+    $psr->expects($this->exactly(2))->method('eof')->willReturn(false);
+    $psr->expects($this->exactly(2))->method('read')->with(3)->willReturnOnConsecutiveCalls("a\0", 'long');
+    $psr->expects($this->never())->method('rewind');
+    $psr->expects($this->never())->method('close');
+    $context = hash_init('sha256');
+    hash_update($context, 'prefix:');
+    $cause = new LogicException('Consumer classified oversized read.');
+    $calls = 0;
+    try {
+        StreamHashOperations::update($context, 3, $psr, static function (string $message) use ($cause, &$calls): LogicException {
+            ++$calls;
+            expect($message)->toBe('Stream returned more bytes than requested.');
+            return $cause;
+        });
+        $this->fail('Expected oversized read to fail.');
+    } catch (LogicException $error) {
+        expect($error)->toBe($cause);
+    }
+    expect($calls)->toBe(1);
+    expect(hash_final($context))->toBe(hash('sha256', "prefix:a\0"));
+});
