@@ -18,10 +18,12 @@ use Componenta\Stdlib\Hasher;
 $hasher = new Hasher('sha256');
 
 $hash = $hasher->hash('content');
+$hex = $hash->hex;
+$bytes = $hash->bytes;
 $sha1 = $hasher->withAlgorithm('sha1');
 ```
 
-`Hasher` exposes the selected algorithm as read-only public state:
+The read-only property keeps the spelling supplied to the constructor.
 
 ```php
 $hasher->algorithm; // sha256
@@ -29,14 +31,31 @@ $hasher->algorithm; // sha256
 
 `withAlgorithm()` returns a new immutable instance.
 
+Both strings and PSR-7 streams produce a `Componenta\Stdlib\Hash`. It stores the lowercase algorithm name and the digest bytes. Read `hex`, `base64` or `base64Url` for text. Casting to `string` returns `hex`. Compare two values with `$hash->equals($other)` to check both the algorithm and the bytes. JSON contains `algorithm` and `hex`.
+
+## Computing and restoring a hash
+
+`Hash::compute($data, 'sha256')` hashes a string and defaults to SHA-256. To restore an existing digest, provide its algorithm and one of the representations below. The properties `length` and `bits` describe the digest size in bytes and bits.
+
+| Input | Call |
+|---|---|
+| Raw digest bytes | `new Hash($algorithm, $bytes)` |
+| Uppercase, lowercase or mixed hexadecimal digits | `Hash::fromHex($algorithm, $hex)` |
+| Standard Base64 with required padding | `Hash::fromBase64($algorithm, $value)` |
+| Base64URL without padding | `Hash::fromBase64Url($algorithm, $value)` |
+| Decoded JSON object with exactly two string fields | `Hash::fromArray(['algorithm' => $algorithm, 'hex' => $hex])` |
+
+Restoring a digest rejects unknown algorithms, incorrect byte counts and invalid encodings with `InvalidArgumentException`. Both Base64 formats must be canonical, without whitespace. Native PHP serialization uses the same fields as JSON.
+
 ## Contract
 
 ```php
+use Componenta\Stdlib\Hash;
 use Psr\Http\Message\StreamInterface;
 
 interface HasherInterface
 {
-    public function hash(string|StreamInterface $input): string;
+    public function hash(string|StreamInterface $input): Hash;
 }
 ```
 

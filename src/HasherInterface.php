@@ -8,5 +8,5 @@ use Psr\Http\Message\StreamInterface;
 
 interface HasherInterface
 {
-    public function hash(string|StreamInterface $input): string;
+    public function hash(string|StreamInterface $input): Hash;
 }

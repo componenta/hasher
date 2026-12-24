@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Componenta\Stdlib\Tests;
 
+use Componenta\Stdlib\Hash;
 use Componenta\Stdlib\Hasher;
 use Psr\Http\Message\StreamInterface;
 use RuntimeException;
@@ -11,7 +12,21 @@ use RuntimeException;
 it('hashes strings', function (): void {
     $hasher = new Hasher();
 
-    expect($hasher->hash('content'))->toBe(hash('sha256', 'content'));
+    $hash = $hasher->hash('content');
+    expect($hash)->toBeInstanceOf(Hash::class)
+        ->and($hash->algorithm)->toBe('sha256')
+        ->and($hash->bytes)->toBe(hash('sha256', 'content', true))
+        ->and((string) $hash)->toBe(hash('sha256', 'content'));
+});
+
+it('round trips a hash without allowing a second initialization', function (): void {
+    $hash = (new Hasher('SHA256'))->hash("a\0\xff");
+    $copy = unserialize(serialize($hash), ['allowed_classes' => [Hash::class]]);
+
+    expect($copy)->toBeInstanceOf(Hash::class)
+        ->and($copy->equals($hash))->toBeTrue()
+        ->and($copy->algorithm)->toBe('sha256')
+        ->and(fn () => $copy->__unserialize($hash->__serialize()))->toThrow(\LogicException::class);
 });
 
 it('hashes streams and rewinds them after hashing', function (): void {
@@ -20,7 +35,7 @@ it('hashes streams and rewinds them after hashing', function (): void {
 
     $hasher = new Hasher();
 
-    expect($hasher->hash($stream))->toBe(hash('sha256', 'content'))
+    expect($hasher->hash($stream)->hex)->toBe(hash('sha256', 'content'))
         ->and($stream->tell())->toBe(0);
 });
 
@@ -31,7 +46,7 @@ it('exposes algorithm and returns changed copies', function (): void {
     expect($hasher->algorithm)->toBe('sha256')
         ->and($sha1)->not->toBe($hasher)
         ->and($sha1->algorithm)->toBe('sha1')
-        ->and($sha1->hash('content'))->toBe(hash('sha1', 'content'));
+        ->and($sha1->hash('content')->hex)->toBe(hash('sha1', 'content'));
 });
 
 it('leaves the borrowed stream open at the failure position when a read throws', function (): void {
@@ -90,7 +105,7 @@ it('hashes short binary reads and accepts an empty read that establishes EOF', f
         ->willReturnOnConsecutiveCalls("a\0", "\xffb", '');
     $stream->method('eof')->willReturnOnConsecutiveCalls(false, false, false, true);
 
-    expect((new Hasher())->hash($stream))->toBe(hash('sha256', "a\0\xffb"));
+    expect((new Hasher())->hash($stream)->bytes)->toBe(hash('sha256', "a\0\xffb", true));
 });
 
 it('rejects reads larger than requested', function (): void {
@@ -112,7 +127,7 @@ it('hashes empty streams and rewinds them on success', function (): void {
     $stream->expects($this->never())->method('read');
     $stream->method('eof')->willReturn(true);
 
-    expect((new Hasher())->hash($stream))->toBe(hash('sha256', ''));
+    expect((new Hasher())->hash($stream)->hex)->toBe(hash('sha256', ''));
 });
 
 it('hashes content across exact and partial block boundaries for multiple algorithms', function (): void {
@@ -122,9 +137,9 @@ it('hashes content across exact and partial block boundaries for multiple algori
             $stream = new StringStream($content);
             $stream->seek(17);
             $hasher = new Hasher($algorithm);
-            expect($hasher->hash($stream))->toBe($hasher->hash($content))
+            expect($hasher->hash($stream)->equals($hasher->hash($content)))->toBeTrue()
                 ->and($stream->tell())->toBe(0);
-            expect($hasher->hash($stream))->toBe(hash($algorithm, $content))
+            expect($hasher->hash($stream)->hex)->toBe(hash($algorithm, $content))
                 ->and($stream->tell())->toBe(0);
         }
     }

@@ -15,10 +15,10 @@ final readonly class Hasher implements HasherInterface
     ) {}
 
     #[\Override]
-    public function hash(string|StreamInterface $input): string
+    public function hash(string|StreamInterface $input): Hash
     {
         if (is_string($input)) {
-            return hash($this->algorithm, $input);
+            return Hash::compute($input, $this->algorithm);
         }
 
         // EOF alone does not establish that an input is readable (for example
@@ -32,10 +32,10 @@ final readonly class Hasher implements HasherInterface
 
         StreamHashOperations::update($context, self::READ_BYTES, $input);
 
-        $hash = hash_final($context);
+        $bytes = hash_final($context, true);
         $input->rewind();
 
-        return $hash;
+        return new Hash($this->algorithm, $bytes);
     }
 
     public function withAlgorithm(string $algorithm): self
