@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Componenta\Stdlib;
 
+use function in_array;
+use function strtr;
+
 final class Hash implements \Stringable, \JsonSerializable
 {
     /** @var array<string, int> Digest lengths for supported algorithms only. */
